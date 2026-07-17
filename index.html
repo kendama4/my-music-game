@@ -481,24 +481,27 @@
 
         function setDifficulty(diff) {
             currentDifficulty = diff;
-            diffBtnEasy.classList.add('off');
-            diffBtnNormal.classList.add('off');
-            diffBtnHard.classList.add('off');
+
+            // 1. 一旦すべてのボタンからアクティブ用のスタイルを消し、'off' クラス（暗い状態）にする
+            [diffBtnEasy, diffBtnNormal, diffBtnHard].forEach(btn => {
+                btn.classList.add('off');
+                btn.style.backgroundColor = ''; // インラインスタイルをリセット
+                btn.style.color = '';           // インラインスタイルをリセット
+            });
             
+            // 2. 選択された難易度のボタンだけ、'off' を解除して固有の明るい色を設定する
             if (diff === 'easy') {
                 diffBtnEasy.classList.remove('off');
                 diffBtnEasy.style.backgroundColor = '#00ffcc';
+                diffBtnEasy.style.color = '#000';
             } else if (diff === 'normal') {
                 diffBtnNormal.classList.remove('off');
                 diffBtnNormal.style.backgroundColor = '#00ffcc';
+                diffBtnNormal.style.color = '#000';
             } else if (diff === 'hard') {
                 diffBtnHard.classList.remove('off');
                 diffBtnHard.style.backgroundColor = '#ff0055'; 
                 diffBtnHard.style.color = '#fff';
-            }
-            if (diff !== 'hard') {
-                diffBtnEasy.style.color = '#000';
-                diffBtnNormal.style.color = '#000';
             }
         }
 
