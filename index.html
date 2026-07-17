@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0, minimum-scale=1.0">
+    <title>4レーン 横画面対応スマホ音ゲー</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            color: #fff;
+            font-family: sans-serif;
+            overflow: hidden;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background-color: #1a1a1a;
+            display: flex;
+            touch-action: none;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            z-index: 5;
+            pointer-events: none;
+        }
+        #score-board { font-size: 24px; font-weight: bold; text-shadow: 2px 2px 4px #000; }
+        #combo-board { font-size: 24px; color: #00ffcc; font-weight: bold; text-shadow: 2px 2px 4px #000; }
+
+        #restart-btn {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            padding: 8px 16px;
+            background-color: rgba(255, 255, 255, 0.15);
+            border: 2px solid rgba(255, 255, 255, 0.4);
+            border-radius: 8px;
+            color: #fff;
+            font-size: 16px;
+            font-weight: bold;
+            z-index: 20;
+            display: none;
+            pointer-events: auto;
+        }
+        #restart-btn:active { background-color: rgba(255, 255, 255, 0.4); }
+
+        .lane {
+            position: relative;
+            flex: 1;
+            height: 100%;
+            border-right: 2px solid rgba(255, 255, 255, 0.1);
+            background-color: rgba(255, 255, 255, 0.02);
+        }
+        .lane:last-child { border-right: none; }
+
+        #judge-line {
+            position: absolute;
+            bottom: 100px;
+            width: 100%;
+            height: 4px;
+            background-color: #ff0055;
+            box-shadow: 0 0 15px #ff0055;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        .note {
+            position: absolute;
+            left: 5%;
+            width: 90%;
+            height: 25px;
+            background: linear-gradient(to bottom, #00ffff, #0088cc);
+            border-radius: 12px;
+            box-shadow: 0 0 10px #00ffff;
+            z-index: 1;
+        }
+
+        #touch-area {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 100px;
+            display: flex;
+            background-color: rgba(0, 0, 0, 0.6);
+            z-index: 3;
+            pointer-events: none;
+        }
+        .touch-button {
+            flex: 1;
+            height: 100%;
+            border-right: 1px solid rgba(255, 255, 255, 0.2);
+            border-top: 2px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.05);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            font-weight: bold;
+            color: rgba(255, 255, 255, 0.5);
+        }
+        .touch-button:last-child { border-right: none; }
+        
+        .touch-button.active {
+            background-color: rgba(0, 255, 255, 0.4);
+            color: #fff;
+            box-shadow: inset 0 0 20px rgba(0, 255, 255, 0.8);
+        }
+
+        #start-overlay, #result-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            touch-action: manipulation;
+        }
+        #start-overlay { z-index: 30; gap: 8px; }
+        #result-overlay { z-index: 35; display: none; }
+
+        #start-btn, #result-btn {
+            padding: 12px 32px;
+            font-size: 20px;
+            color: #000;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            touch-action: manipulation;
+        }
+        #start-btn {
+            margin-top: 5px;
+            background-color: #555;
+            color: #aaa;
+            box-shadow: none;
+        }
+        #result-btn {
+            margin-top: 10px;
+            background-color: #ffcc00;
+            box-shadow: 0 0 20px #ffcc00;
+        }
+        #orientation-hint { margin-top: 8px; color: #aaa; font-size: 13px; }
+
+        .setting-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 2px;
+            font-size: 15px;
+            font-weight: bold;
+            background: rgba(255, 255, 255, 0.08);
+            padding: 6px 18px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .setting-item > span:first-child {
+            min-width: 130px; 
+            text-align: left;
+        }
+        .speed-btn {
+            width: 32px;
+            height: 32px;
+            font-size: 16px;
+            font-weight: bold;
+            background-color: #333;
+            color: #fff;
+            border: 2px solid #555;
+            border-radius: 50%;
+            margin: 0 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .speed-btn:active { background-color: #555; }
+        #speed-val, #adj-val {
+            min-width: 50px;
+            text-align: center;
+            color: #00ffcc;
+            font-size: 22px;
+            text-shadow: 0 0 10px rgba(0, 255, 250, 0.5);
+        }
+
+        .toggle-btn {
+            padding: 5px 18px;
+            font-size: 15px;
+            font-weight: bold;
+            background-color: #00ffcc;
+            color: #000;
+            border-radius: 20px;
+            margin-left: 12px;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(0, 255, 204, 0.4);
+            text-align: center;
+            min-width: 70px;
+        }
+        .toggle-btn.off {
+            background-color: #444;
+            color: #888;
+            box-shadow: none;
+        }
+
+        #center-msg {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 55px;
+            font-weight: bold;
+            z-index: 40;
+            display: none;
+            pointer-events: none;
+            letter-spacing: 3px;
+            text-align: center;
+            width: 100%;
+        }
+
+        #game-judge-text {
+            position: absolute;
+            bottom: 160px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 36px;
+            font-weight: bold;
+            z-index: 10;
+            pointer-events: none;
+            text-shadow: 2px 2px 4px #000;
+            opacity: 0;
+        }
+        .judge-pop {
+            animation: popAndFade 0.25s ease-out forwards;
+        }
+        @keyframes popAndFade {
+            0% { transform: translateX(-50%) scale(0.7); opacity: 0; }
+            20% { transform: translateX(-50%) scale(1.2); opacity: 1; }
+            80% { transform: translateX(-50%) scale(1.0); opacity: 1; }
+            100% { transform: translateX(-50%) scale(1.0); opacity: 0; }
+        }
+
+        .result-layout {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: center;
+            gap: 5vw;
+            width: 100%;
+            max-width: 800px;
+        }
+        .result-block {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .result-title {
+            font-size: 28px;
+            color: #ffcc00;
+            letter-spacing: 4px;
+            margin-bottom: 10px;
+            text-shadow: 0 0 10px rgba(255,204,0,0.3);
+        }
+        .result-rate-box {
+            font-size: 50px;
+            font-weight: bold;
+            text-shadow: 0 0 15px rgba(255,255,255,0.2);
+        }
+        .result-stats {
+            width: 240px;
+            background: rgba(255, 255, 255, 0.05);
+            padding: 12px 20px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 15px;
+        }
+        .result-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 6px 0;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="center-msg"></div>
+        <div id="game-judge-text"></div>
+
+        <div id="restart-btn">↻ リトライ</div>
+        <div id="ui-layer">
+            <div id="score-board">RATE: <span id="score">0.00%</span></div>
+            <div id="combo-board"><span id="combo"></span></div>
+        </div>
+
+        <div id="result-overlay">
+            <div class="result-layout">
+                <div class="result-block">
+                    <div class="result-title">RESULT</div>
+                    <div class="result-rate-box"><span id="res-rate">0.00%</span></div>
+                </div>
+                <div class="result-block">
+                    <div class="result-stats">
+                        <div class="result-row"><span>PERFECT</span><span id="res-perfect" style="color: #ffcc00;">0</span></div>
+                        <div class="result-row"><span>GOOD</span><span id="res-good" style="color: #00ffcc;">0</span></div>
+                        <div class="result-row"><span>MISS</span><span id="res-miss" style="color: #ff0055;">0</span></div>
+                    </div>
+                    <button id="result-btn">BACK TO MENU</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="start-overlay">
+            <div class="setting-item" style="flex-direction: column; align-items: center; border-radius: 15px; padding: 12px 18px; width: 320px;">
+                <span id="status-text" style="min-width: 100%; text-align: center; color: #00ffcc; font-size: 15px;">楽曲データを読み込み中...</span>
+            </div>
+
+            <div class="setting-item">
+                <span>SPEED</span>
+                <div class="speed-btn" id="speed-down">－</div>
+                <span id="speed-val">3.5</span>
+                <div class="speed-btn" id="speed-up">＋</div>
+            </div>
+            <div class="setting-item">
+                <span>JUDGE ADJ</span>
+                <div class="speed-btn" id="adj-down">－</div>
+                <span id="adj-val">0</span>
+                <div class="speed-btn" id="adj-up">＋</div>
+            </div>
+            <div class="setting-item">
+                <span>JUDGE DISPLAY</span>
+                <div class="toggle-btn" id="toggle-judge">ON</div>
+            </div>
+            <button id="start-btn" disabled>LOADING...</button>
+            <div id="orientation-hint">※スマホを横向きにして遊ぶのがおすすめです</div>
+        </div>
+
+        <div class="lane" id="lane-0"></div>
+        <div class="lane" id="lane-1"></div>
+        <div class="lane" id="lane-2"></div>
+        <div class="lane" id="lane-3"></div>
+
+        <div id="judge-line"></div>
+
+        <div id="touch-area">
+            <div class="touch-button" id="btn-0">L1</div>
+            <div class="touch-button" id="btn-1">L2</div>
+            <div class="touch-button" id="btn-2">L3</div>
+            <div class="touch-button" id="btn-3">L4</div>
+        </div>
+    </div>
+
+    <script>
+        // ★同じ場所に置く予定の音楽ファイル名を直接指定します
+        const MUSIC_URL = "shining_star.mp3";
+
+        let CONTAINER_HEIGHT = window.innerHeight;
+        let JUDGE_LINE_Y = CONTAINER_HEIGHT - 100;
+
+        window.addEventListener('resize', () => {
+            CONTAINER_HEIGHT = window.innerHeight;
+            JUDGE_LINE_Y = CONTAINER_HEIGHT - 100;
+        });
+
+        const START_DELAY = 3000;
+        let speedDisplayVal = 3.5;
+        let NOTE_SPEED = 0.35;
+        const JUDGE_WINDOW = 40;
+        let showJudgeText = true;
+
+        let judgeAdjustVal = 0; 
+
+        let score = 0;
+        let combo = 0;
+        let isPlaying = false;
+        let isFinished = false;
+
+        let audioCtx = null;
+        let audioBuffer = null;
+        let audioSource = null;
+        let audioStartTime = 0; 
+
+        let perfectCount = 0;
+        let goodCount = 0;
+        let missCount = 0;
+
+        const SONG_MAPS = {
+            shining_star_easy: [
+                { time: 1000, lane: 0 }, { time: 1500, lane: 3 }, { time: 2000, lane: 1 }, { time: 2500, lane: 2 }, 
+                { time: 3000, lane: 0 }, { time: 3000, lane: 3 }, { time: 3500, lane: 1 }, { time: 3500, lane: 2 }, 
+                { time: 4200, lane: 0 }, { time: 4400, lane: 1 }, { time: 4600, lane: 2 }, { time: 4800, lane: 3 }, 
+                { time: 5000, lane: 3 }, { time: 5400, lane: 1 }, { time: 5400, lane: 2 }, 
+                { time: 6000, lane: 0 }, { time: 6000, lane: 1 }, { time: 6000, lane: 2 }, { time: 6000, lane: 3 }
+            ]
+        };
+
+        let currentMapData = SONG_MAPS.shining_star_easy;
+        const MAX_SCORE = currentMapData.length * 100;
+
+        let activeNotes = [];
+        const lanes = [document.getElementById('lane-0'), document.getElementById('lane-1'), document.getElementById('lane-2'), document.getElementById('lane-3')];
+        const buttons = [document.getElementById('btn-0'), document.getElementById('btn-1'), document.getElementById('btn-2'), document.getElementById('btn-3')];
+        const scoreEl = document.getElementById('score');
+        const comboEl = document.getElementById('combo');
+        const restartBtn = document.getElementById('restart-btn');
+        const centerMsg = document.getElementById('center-msg');
+        const gameJudgeEl = document.getElementById('game-judge-text');
+        const resultOverlay = document.getElementById('result-overlay');
+        const startBtn = document.getElementById('start-btn');
+        const statusText = document.getElementById('status-text');
+
+        window.onload = async () => {
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                
+                const response = await fetch(MUSIC_URL);
+                if (!response.ok) throw new Error("Network response was not ok");
+                
+                const arrayBuffer = await response.arrayBuffer();
+                
+                audioCtx.decodeAudioData(arrayBuffer, function(buffer) {
+                    audioBuffer = buffer;
+                    statusText.textContent = "♪ シャイニングスター (準備完了)";
+                    statusText.style.color = "#fff";
+                    
+                    startBtn.disabled = false;
+                    startBtn.textContent = "TAP TO START";
+                    startBtn.style.backgroundColor = "#00ffcc";
+                    startBtn.style.color = "#000";
+                    startBtn.style.boxShadow = "0 0 20px #00ffcc";
+                    startBtn.onclick = startGame;
+                }, function(err) {
+                    throw err;
+                });
+            } catch (e) {
+                console.error(e);
+                statusText.textContent = "読み込みエラー（ページを更新してください）";
+                statusText.style.color = "#ff0055";
+            }
+        };
+
+        function changeSpeed(delta) {
+            speedDisplayVal = Math.round((speedDisplayVal + delta) * 10) / 10;
+            if (speedDisplayVal < 1.0) speedDisplayVal = 1.0;
+            if (speedDisplayVal > 10.0) speedDisplayVal = 10.0;
+            document.getElementById('speed-val').textContent = speedDisplayVal.toFixed(1);
+            NOTE_SPEED = speedDisplayVal / 10;
+        }
+
+        function changeAdjust(delta) {
+            judgeAdjustVal += delta;
+            if (judgeAdjustVal < -50) judgeAdjustVal = -50;
+            if (judgeAdjustVal > 50) judgeAdjustVal = 50;
+            
+            let text = judgeAdjustVal > 0 ? `+${judgeAdjustVal}` : judgeAdjustVal;
+            document.getElementById('adj-val').textContent = text;
+        }
+
+        function triggerJudgeEffect(text, color) {
+            if (!showJudgeText) return;
+            gameJudgeEl.textContent = text;
+            gameJudgeEl.style.color = color;
+            gameJudgeEl.classList.remove('judge-pop');
+            void gameJudgeEl.offsetWidth;
+            gameJudgeEl.classList.add('judge-pop');
+        }
+
+        function playTapSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.4, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+        }
+
+        function playMusic(delayMs) {
+            if (!audioCtx || !audioBuffer) return;
+            audioSource = audioCtx.createBufferSource();
+            audioSource.buffer = audioBuffer;
+            audioSource.connect(audioCtx.destination);
+            
+            audioStartTime = audioCtx.currentTime + (delayMs / 1000);
+            audioSource.start(audioStartTime);
+        }
+
+        function stopMusic() {
+            if (audioSource) {
+                try { audioSource.stop(); } catch(e) {}
+                audioSource = null;
+            }
+        }
+
+        function startGame() {
+            if (isPlaying || !audioBuffer) return;
+            
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            document.getElementById('start-overlay').style.display = 'none';
+            restartBtn.style.display = 'block';
+            centerMsg.style.display = 'block';
+            
+            isPlaying = true;
+            isFinished = false;
+            perfectCount = 0;
+            goodCount = 0;
+            missCount = 0;
+
+            playMusic(START_DELAY);
+
+            activeNotes = currentMapData.map(note => ({ ...note, dom: null, spawned: false, hit: false }));
+            requestAnimationFrame(gameLoop);
+        }
+
+        function resetGame() {
+            stopMusic(); 
+            isPlaying = false; 
+            isFinished = false; 
+            score = 0; 
+            combo = 0; 
+            updateUI();
+            activeNotes.forEach(note => { if (note.dom) note.dom.remove(); });
+            activeNotes = [];
+            restartBtn.style.display = 'none';
+            centerMsg.style.display = 'none';
+            gameJudgeEl.classList.remove('judge-pop');
+            resultOverlay.style.display = 'none';
+            document.getElementById('start-overlay').style.display = 'flex';
+        }
+
+        function showResultScreen() {
+            const finalRate = (score / MAX_SCORE * 100).toFixed(2) + '%';
+            document.getElementById('res-rate').textContent = finalRate;
+            document.getElementById('res-perfect').textContent = perfectCount;
+            document.getElementById('res-good').textContent = goodCount;
+            document.getElementById('res-miss').textContent = missCount;
+
+            restartBtn.style.display = 'none';
+            centerMsg.style.display = 'none';
+            resultOverlay.style.display = 'flex';
+        }
+
+        function gameLoop() {
+            if (!isPlaying) return;
+
+            const gameTime = (audioCtx.currentTime - audioStartTime) * 1000;
+
+            if (!isFinished) {
+                if (gameTime < 0) {
+                    centerMsg.textContent = "READY...";
+                    centerMsg.style.color = "#00ffcc";
+                    centerMsg.style.textShadow = "0 0 20px rgba(0, 255, 204, 0.8), 2px 2px 5px #000";
+                } else if (gameTime < 1000) {
+                    centerMsg.textContent = "GO!";
+                    centerMsg.style.color = "#fff";
+                    centerMsg.style.textShadow = "0 0 20px rgba(255, 255, 255, 0.8), 2px 2px 5px #000";
+                } else {
+                    centerMsg.style.display = "none";
+                }
+            }
+
+            activeNotes.forEach(note => {
+                const spawnTime = note.time - (JUDGE_LINE_Y / NOTE_SPEED);
+                if (gameTime >= spawnTime && !note.spawned) {
+                    const noteEl = document.createElement('div');
+                    noteEl.className = 'note';
+                    lanes[note.lane].appendChild(noteEl);
+                    note.dom = noteEl;
+                    note.spawned = true;
+                }
+                if (note.spawned && !note.hit) {
+                    const y = JUDGE_LINE_Y + (gameTime - note.time) * NOTE_SPEED;
+                    if (y < CONTAINER_HEIGHT) note.dom.style.top = y + 'px';
+                    else { note.hit = true; note.dom.remove(); handleMiss(); }
+                }
+            });
+
+            if (activeNotes.length > 0 && !isFinished) {
+                const isAllNotesProcessed = activeNotes.every(note => note.hit === true);
+                if (isAllNotesProcessed) {
+                    isFinished = true;
+                    
+                    if (perfectCount === currentMapData.length) {
+                        centerMsg.textContent = "ALL PERFECT!";
+                        centerMsg.style.color = "#ff00ff";
+                        centerMsg.style.textShadow = "0 0 25px rgba(255, 0, 255, 0.9), 2px 2px 5px #000";
+                    } else if (missCount === 0) {
+                        centerMsg.textContent = "FULL COMBO!";
+                        centerMsg.style.color = "#00ffff";
+                        centerMsg.style.textShadow = "0 0 25px rgba(0, 255, 255, 0.9), 2px 2px 5px #000";
+                    } else {
+                        centerMsg.textContent = "FINISH!";
+                        centerMsg.style.color = "#ffcc00";
+                        centerMsg.style.textShadow = "0 0 20px rgba(255, 204, 0, 0.8), 2px 2px 5px #000";
+                    }
+                    
+                    centerMsg.style.display = "block";
+                    setTimeout(showResultScreen, 1500);
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        function judge(laneIndex) {
+            if (!isPlaying || isFinished) return;
+            playTapSound();
+            
+            const currentTime = (audioCtx.currentTime - audioStartTime) * 1000;
+            const targetNote = activeNotes.find(note => note.lane === laneIndex && note.spawned && !note.hit);
+            
+            if (targetNote) {
+                const BASE_OFFSET = -50;
+                const targetTime = targetNote.time - ((judgeAdjustVal + BASE_OFFSET) / NOTE_SPEED);
+                const timeDiff = Math.abs(currentTime - targetTime);
+                
+                if (timeDiff <= JUDGE_WINDOW) { targetNote.hit = true; targetNote.dom.remove(); handlePerfect(); } 
+                else if (timeDiff <= JUDGE_WINDOW * 2.5) { targetNote.hit = true; targetNote.dom.remove(); handleGood(); }
+            }
+        }
+
+        function handlePerfect() { score += 100; combo++; perfectCount++; updateUI(); triggerJudgeEffect('PERFECT', '#ffcc00'); }
+        function handleGood() { score += 50; combo++; goodCount++; updateUI(); triggerJudgeEffect('GOOD', '#00ffcc'); }
+        function handleMiss() { combo = 0; missCount++; updateUI(); triggerJudgeEffect('MISS', '#ff0055'); }
+
+        function updateUI() { 
+            const rate = (score / MAX_SCORE * 100).toFixed(2);
+            scoreEl.textContent = rate + '%'; 
+            comboEl.textContent = combo > 0 ? `${combo} COMBO` : ''; 
+        }
+
+        window.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const touch = e.changedTouches[i];
+                const element = document.elementFromPoint(touch.clientX, touch.clientY);
+                if (element && element.id === 'restart-btn') { resetGame(); continue; }
+                if (element && element.id === 'result-btn') { resetGame(); continue; }
+                
+                if (!isPlaying) {
+                    if (element) {
+                        if (element.id === 'start-btn' && !element.disabled) { startGame(); }
+                        else if (element.id === 'speed-down') { changeSpeed(-0.5); }
+                        else if (element.id === 'speed-up') { changeSpeed(0.5); }
+                        else if (element.id === 'adj-down') { changeAdjust(-5); }
+                        else if (element.id === 'adj-up') { changeAdjust(5); }
+                        else if (element.id === 'toggle-judge') {
+                            showJudgeText = !showJudgeText;
+                            element.textContent = showJudgeText ? 'ON' : 'OFF';
+                            element.classList.toggle('off', !showJudgeText);
+                        }
+                    }
+                    continue;
+                }
+
+                const laneWidth = window.innerWidth / 4;
+                let laneIndex = Math.floor(touch.clientX / laneWidth);
+                if (laneIndex < 0) laneIndex = 0; if (laneIndex > 3) laneIndex = 3;
+                buttons[laneIndex].classList.add('active');
+                judge(laneIndex);
+            }
+        }, { passive: false });
+
+        window.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            buttons.forEach(btn => btn.classList.remove('active'));
+            if (!isPlaying) return;
+            for (let i = 0; i < e.touches.length; i++) {
+                const touch = e.touches[i];
+                const laneWidth = window.innerWidth / 4;
+                let laneIndex = Math.floor(touch.clientX / laneWidth);
+                if (laneIndex >= 0 && laneIndex <= 3) buttons[laneIndex].classList.add('active');
+            }
+        }, { passive: false });
+        
+        window.addEventListener('touchcancel', () => { buttons.forEach(btn => btn.classList.remove('active')); });
+    </script>
+</body>
+</html>
