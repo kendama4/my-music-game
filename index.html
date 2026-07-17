@@ -215,6 +215,18 @@
             box-shadow: none;
         }
 
+        #copy-map-btn {
+            margin-top: 15px;
+            padding: 6px 14px;
+            background-color: #333;
+            border: 1px solid #555;
+            color: #ccc;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        #copy-map-btn:active { background-color: #444; }
+
         #center-msg {
             position: absolute;
             top: 50%;
@@ -348,6 +360,7 @@
                 <div class="toggle-btn" id="toggle-judge">ON</div>
             </div>
             <button id="start-btn" disabled>LOADING...</button>
+            <button id="copy-map-btn">📋 開発用：譜面データをコピー</button>
             <div id="orientation-hint">※スマホを横向きにして遊ぶのがおすすめです</div>
         </div>
 
@@ -367,8 +380,33 @@
     </div>
 
     <script>
-        // ★同じ場所に置く予定の音楽ファイル名を直接指定します
         const MUSIC_URL = "shining_star.mp3";
+
+        // 🛠️ ランダム譜面自動生成関数 (BPM158 八分音符間隔、同じレーン連続なし)
+        function createAutoRandomMap() {
+            const map = [];
+            const interval = 190; // 八分音符の間隔 (ms)
+            const duration = 93000; // ショートバージョンの長さ (1分33秒 = 93,000ms)
+            const endTime = duration - 19000; // 最後の19秒は音符を置かない (74,000msまで)
+            const startTime = 3000; // カウントダウン終了(3秒後)からノーツ開始
+            
+            let lastLane = -1;
+
+            for (let time = startTime; time < endTime; time += interval) {
+                let currentLane;
+                do {
+                    currentLane = Math.floor(Math.random() * 4);
+                } while (currentLane === lastLane);
+
+                lastLane = currentLane;
+                map.push({ time: time, lane: currentLane });
+            }
+            return map;
+        }
+
+        const SONG_MAPS = {
+            shining_star_easy: createAutoRandomMap()
+        };
 
         let CONTAINER_HEIGHT = window.innerHeight;
         let JUDGE_LINE_Y = CONTAINER_HEIGHT - 100;
@@ -400,18 +438,8 @@
         let goodCount = 0;
         let missCount = 0;
 
-        const SONG_MAPS = {
-            shining_star_easy: [
-                { time: 1000, lane: 0 }, { time: 1500, lane: 3 }, { time: 2000, lane: 1 }, { time: 2500, lane: 2 }, 
-                { time: 3000, lane: 0 }, { time: 3000, lane: 3 }, { time: 3500, lane: 1 }, { time: 3500, lane: 2 }, 
-                { time: 4200, lane: 0 }, { time: 4400, lane: 1 }, { time: 4600, lane: 2 }, { time: 4800, lane: 3 }, 
-                { time: 5000, lane: 3 }, { time: 5400, lane: 1 }, { time: 5400, lane: 2 }, 
-                { time: 6000, lane: 0 }, { time: 6000, lane: 1 }, { time: 6000, lane: 2 }, { time: 6000, lane: 3 }
-            ]
-        };
-
         let currentMapData = SONG_MAPS.shining_star_easy;
-        const MAX_SCORE = currentMapData.length * 100;
+        let MAX_SCORE = currentMapData.length * 100;
 
         let activeNotes = [];
         const lanes = [document.getElementById('lane-0'), document.getElementById('lane-1'), document.getElementById('lane-2'), document.getElementById('lane-3')];
@@ -424,6 +452,17 @@
         const resultOverlay = document.getElementById('result-overlay');
         const startBtn = document.getElementById('start-btn');
         const statusText = document.getElementById('status-text');
+
+        document.getElementById('copy-map-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            const textData = JSON.stringify(SONG_MAPS.shining_star_easy, null, 4);
+            navigator.clipboard.writeText(textData).then(() => {
+                alert("譜面データをクリップボードにコピーしました！コードのSONG_MAPS内に貼り付けて修正のベースにしてください。");
+            }).catch(err => {
+                alert("コピーに失敗しました。ブラウザのコンソール(F12)を確認してください。");
+                console.log(textData);
+            });
+        });
 
         window.onload = async () => {
             try {
@@ -529,6 +568,10 @@
 
             playMusic(START_DELAY);
 
+            currentMapData = SONG_MAPS.shining_star_easy;
+            MAX_SCORE = currentMapData.length * 100;
+            updateUI();
+
             activeNotes = currentMapData.map(note => ({ ...note, dom: null, spawned: false, hit: false }));
             requestAnimationFrame(gameLoop);
         }
@@ -596,28 +639,26 @@
                 }
             });
 
-            if (activeNotes.length > 0 && !isFinished) {
-                const isAllNotesProcessed = activeNotes.every(note => note.hit === true);
-                if (isAllNotesProcessed) {
-                    isFinished = true;
-                    
-                    if (perfectCount === currentMapData.length) {
-                        centerMsg.textContent = "ALL PERFECT!";
-                        centerMsg.style.color = "#ff00ff";
-                        centerMsg.style.textShadow = "0 0 25px rgba(255, 0, 255, 0.9), 2px 2px 5px #000";
-                    } else if (missCount === 0) {
-                        centerMsg.textContent = "FULL COMBO!";
-                        centerMsg.style.color = "#00ffff";
-                        centerMsg.style.textShadow = "0 0 25px rgba(0, 255, 255, 0.9), 2px 2px 5px #000";
-                    } else {
-                        centerMsg.textContent = "FINISH!";
-                        centerMsg.style.color = "#ffcc00";
-                        centerMsg.style.textShadow = "0 0 20px rgba(255, 204, 0, 0.8), 2px 2px 5px #000";
-                    }
-                    
-                    centerMsg.style.display = "block";
-                    setTimeout(showResultScreen, 1500);
+            // 🛠️ 終了判定を「1分33秒(93,000ms)」経過時に変更
+            if (!isFinished && gameTime >= 93000) {
+                isFinished = true;
+                
+                if (perfectCount === currentMapData.length && currentMapData.length > 0) {
+                    centerMsg.textContent = "ALL PERFECT!";
+                    centerMsg.style.color = "#ff00ff";
+                    centerMsg.style.textShadow = "0 0 25px rgba(255, 0, 255, 0.9), 2px 2px 5px #000";
+                } else if (missCount === 0 && currentMapData.length > 0) {
+                    centerMsg.textContent = "FULL COMBO!";
+                    centerMsg.style.color = "#00ffff";
+                    centerMsg.style.textShadow = "0 0 25px rgba(0, 255, 255, 0.9), 2px 2px 5px #000";
+                } else {
+                    centerMsg.textContent = "FINISH!";
+                    centerMsg.style.color = "#ffcc00";
+                    centerMsg.style.textShadow = "0 0 20px rgba(255, 204, 0, 0.8), 2px 2px 5px #000";
                 }
+                
+                centerMsg.style.display = "block";
+                setTimeout(showResultScreen, 1500);
             }
 
             requestAnimationFrame(gameLoop);
@@ -645,7 +686,7 @@
         function handleMiss() { combo = 0; missCount++; updateUI(); triggerJudgeEffect('MISS', '#ff0055'); }
 
         function updateUI() { 
-            const rate = (score / MAX_SCORE * 100).toFixed(2);
+            const rate = MAX_SCORE > 0 ? (score / MAX_SCORE * 100).toFixed(2) : "0.00";
             scoreEl.textContent = rate + '%'; 
             comboEl.textContent = combo > 0 ? `${combo} COMBO` : ''; 
         }
@@ -657,6 +698,7 @@
                 const element = document.elementFromPoint(touch.clientX, touch.clientY);
                 if (element && element.id === 'restart-btn') { resetGame(); continue; }
                 if (element && element.id === 'result-btn') { resetGame(); continue; }
+                if (element && element.id === 'copy-map-btn') { continue; }
                 
                 if (!isPlaying) {
                     if (element) {
