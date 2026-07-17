@@ -79,8 +79,10 @@
             z-index: 2;
         }
 
+        /* 🛠️ 高速化のため top: 0 を指定し、transformで動かす準備をする */
         .note {
             position: absolute;
+            top: 0;
             left: 5%;
             width: 90%;
             height: 25px;
@@ -88,6 +90,7 @@
             border-radius: 12px;
             box-shadow: 0 0 10px #00ffff;
             z-index: 1;
+            will-change: transform; /* GPUに先んじて通知して滑らかにする */
         }
 
         #touch-area {
@@ -339,7 +342,6 @@
         </div>
 
         <div id="start-overlay">
-            <!-- 🛠️ 難易度選択UIを3択に拡張 -->
             <div class="setting-item" style="flex-direction: column; align-items: center; width: 320px; border-radius: 20px; padding: 10px 15px;">
                 <span style="margin-bottom: 8px;">DIFFICULTY</span>
                 <div style="display: flex; gap: 4px; justify-content: center; width: 100%;">
@@ -388,18 +390,15 @@
     <script>
         const MUSIC_URL = "shining_star.mp3";
 
-        // 🛠️ 難易度に応じたランダム譜面自動生成関数
         function createAutoRandomMap(difficulty) {
             const map = [];
-            
-            // 難易度別ミリ秒間隔 (EASY:4分=380ms, NORMAL:8分=190ms, HARD:16分=95ms)
             let interval = 190; 
             if (difficulty === 'easy') interval = 380;
             if (difficulty === 'hard') interval = 95;
 
-            const duration = 93000; // ショートバージョン(1分33秒)
-            const endTime = duration - 19000; // 最後の19秒はノーツなし
-            const startTime = 3000; // 3秒後から開始
+            const duration = 93000; 
+            const endTime = duration - 19000; 
+            const startTime = 3000; 
             
             let lastLane = -1;
 
@@ -415,7 +414,6 @@
             return map;
         }
 
-        // 初期設定
         let currentDifficulty = 'normal'; 
 
         let CONTAINER_HEIGHT = window.innerHeight;
@@ -451,7 +449,11 @@
         let currentMapData = [];
         let MAX_SCORE = 0;
 
+        // 🛠️ パフォーマンス最適化のための管理用配列とポインタ
         let activeNotes = [];
+        let visibleNotes = [];     // 🎬 現在画面内を動いているノーツだけを格納する
+        let nextSpawnIndex = 0;    // 📌 次に生成すべきノーツの配列番号
+
         const lanes = [document.getElementById('lane-0'), document.getElementById('lane-1'), document.getElementById('lane-2'), document.getElementById('lane-3')];
         const buttons = [document.getElementById('btn-0'), document.getElementById('btn-1'), document.getElementById('btn-2'), document.getElementById('btn-3')];
         const scoreEl = document.getElementById('score');
@@ -462,7 +464,6 @@
         const resultOverlay = document.getElementById('result-overlay');
         const startBtn = document.getElementById('start-btn');
 
-        // 📋 譜面データコピーボタンのイベント (選択中の難易度のデータをコピー)
         document.getElementById('copy-map-btn').addEventListener('click', (e) => {
             e.stopPropagation();
             const mapData = createAutoRandomMap(currentDifficulty);
@@ -474,7 +475,6 @@
             });
         });
 
-        // 🛠️ 難易度切り替え用UIロジック
         const diffBtnEasy = document.getElementById('diff-easy');
         const diffBtnNormal = document.getElementById('diff-normal');
         const diffBtnHard = document.getElementById('diff-hard');
@@ -493,7 +493,7 @@
                 diffBtnNormal.style.backgroundColor = '#00ffcc';
             } else if (diff === 'hard') {
                 diffBtnHard.classList.remove('off');
-                diffBtnHard.style.backgroundColor = '#ff0055'; // HARDは赤色に
+                diffBtnHard.style.backgroundColor = '#ff0055'; 
                 diffBtnHard.style.color = '#fff';
             }
             if (diff !== 'hard') {
@@ -511,7 +511,6 @@
                 
                 audioCtx.decodeAudioData(arrayBuffer, function(buffer) {
                     audioBuffer = buffer;
-                    // 🛠️ メッセージの代わりにボタンをアクティブ化
                     startBtn.disabled = false;
                     startBtn.textContent = "TAP TO START";
                     startBtn.style.backgroundColor = "#00ffcc";
@@ -597,12 +596,15 @@
 
             playMusic(START_DELAY);
 
-            // 🛠️ ゲーム開始時に選択された難易度の譜面をリアルタイム生成
             currentMapData = createAutoRandomMap(currentDifficulty);
             MAX_SCORE = currentMapData.length * 100;
             updateUI();
 
+            // 🛠️ ポインタ類の初期化
+            nextSpawnIndex = 0;
+            visibleNotes = [];
             activeNotes = currentMapData.map(note => ({ ...note, dom: null, spawned: false, hit: false }));
+            
             requestAnimationFrame(gameLoop);
         }
 
@@ -615,6 +617,8 @@
             updateUI();
             activeNotes.forEach(note => { if (note.dom) note.dom.remove(); });
             activeNotes = [];
+            visibleNotes = [];
+            nextSpawnIndex = 0;
             restartBtn.style.display = 'none';
             centerMsg.style.display = 'none';
             gameJudgeEl.classList.remove('judge-pop');
@@ -652,21 +656,42 @@
                 }
             }
 
-            activeNotes.forEach(note => {
+            // 🛠️ 【最適化1】時間になったノーツだけをピンポイントで生成し、画面内配列(visibleNotes)に送る
+            while (nextSpawnIndex < activeNotes.length) {
+                const note = activeNotes[nextSpawnIndex];
                 const spawnTime = note.time - (JUDGE_LINE_Y / NOTE_SPEED);
-                if (gameTime >= spawnTime && !note.spawned) {
+                
+                if (gameTime >= spawnTime) {
                     const noteEl = document.createElement('div');
                     noteEl.className = 'note';
                     lanes[note.lane].appendChild(noteEl);
                     note.dom = noteEl;
                     note.spawned = true;
+                    visibleNotes.push(note); // 画面内管理に登録
+                    nextSpawnIndex++;
+                } else {
+                    break; // まだ生成時間になっていないのでループを抜ける（超高速化）
                 }
-                if (note.spawned && !note.hit) {
-                    const y = JUDGE_LINE_Y + (gameTime - note.time) * NOTE_SPEED;
-                    if (y < CONTAINER_HEIGHT) note.dom.style.top = y + 'px';
-                    else { note.hit = true; note.dom.remove(); handleMiss(); }
+            }
+
+            // 🛠️ 【最適化2】画面内にいる最小限のノーツだけをループして動かし、移動にはGPU加速(transform)を使う
+            for (let i = visibleNotes.length - 1; i >= 0; i--) {
+                const note = visibleNotes[i];
+                if (note.hit) {
+                    visibleNotes.splice(i, 1);
+                    continue;
                 }
-            });
+
+                const y = JUDGE_LINE_Y + (gameTime - note.time) * NOTE_SPEED;
+                if (y < CONTAINER_HEIGHT) {
+                    note.dom.style.transform = `translateY(${y}px)`; // topの代わりにGPU描画を使用
+                } else {
+                    note.hit = true;
+                    note.dom.remove();
+                    visibleNotes.splice(i, 1);
+                    handleMiss();
+                }
+            }
 
             if (!isFinished && gameTime >= 93000) {
                 isFinished = true;
@@ -691,14 +716,28 @@
             if (!isPlaying || isFinished) return;
             playTapSound();
             const currentTime = (audioCtx.currentTime - audioStartTime) * 1000;
-            const targetNote = activeNotes.find(note => note.lane === laneIndex && note.spawned && !note.hit);
+            
+            // 🛠️ 【最適化3】判定対象も、全データから探すのではなく画面内にいるノーツ(visibleNotes)から一瞬で探す
+            const targetNote = visibleNotes.find(note => note.lane === laneIndex);
             
             if (targetNote) {
                 const BASE_OFFSET = -50;
                 const targetTime = targetNote.time - ((judgeAdjustVal + BASE_OFFSET) / NOTE_SPEED);
                 const timeDiff = Math.abs(currentTime - targetTime);
-                if (timeDiff <= JUDGE_WINDOW) { targetNote.hit = true; targetNote.dom.remove(); handlePerfect(); } 
-                else if (timeDiff <= JUDGE_WINDOW * 2.5) { targetNote.hit = true; targetNote.dom.remove(); handleGood(); }
+                if (timeDiff <= JUDGE_WINDOW) { 
+                    targetNote.hit = true; 
+                    targetNote.dom.remove(); 
+                    handlePerfect(); 
+                    const idx = visibleNotes.indexOf(targetNote);
+                    if (idx > -1) visibleNotes.splice(idx, 1);
+                } 
+                else if (timeDiff <= JUDGE_WINDOW * 2.5) { 
+                    targetNote.hit = true; 
+                    targetNote.dom.remove(); 
+                    handleGood(); 
+                    const idx = visibleNotes.indexOf(targetNote);
+                    if (idx > -1) visibleNotes.splice(idx, 1);
+                }
             }
         }
 
